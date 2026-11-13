@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.15 — 2026-11-13
+
+### Documentation
+
+- README: providers and wording updated; no code change.
+
 ## 1.0.14 — 2026-11-04
 
 ### Documentation
