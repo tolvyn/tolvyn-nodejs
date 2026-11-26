@@ -1,27 +1,27 @@
 /**
- * H3 (design H), the bypass: a library that replaces fetch after ours without calling the one it found. Our hook
- * carries a mark; a TOLVYN Google call that finds the global fetch without it puts the hook back around whatever is
- * there, so the call is still checked: a refused proxy fails open once, a reset after the forward does not.
+ * H3 (design H), the bypass: a library that replaces fetch after ours without calling the one it found. Our hook never
+ * sees the call, so nothing records "never sent" and the call never goes direct. The hook is not put over an unknown
+ * fetch (that would stack hooks, H1); a call that succeeded without passing through it warns once.
  */
-import { at, closeAll, directHosts, installReplacingLibrary, model, of, refusedPort, reset, setup, via } from './helpers/sk-hook-chain';
+import { at, closeAll, directHosts, installReplacingLibrary, model, of, refusedPort, reset, setup } from './helpers/sk-hook-chain';
 
+let warn: jest.SpyInstance;
 beforeAll(async () => { await setup(); });
 afterAll(closeAll);
-beforeEach(() => { reset(); jest.spyOn(console, 'error').mockImplementation(() => undefined); jest.spyOn(console, 'warn').mockImplementation(() => undefined); });
+beforeEach(() => { reset(); jest.spyOn(console, 'error').mockImplementation(() => undefined); warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined); });
 afterEach(() => jest.restoreAllMocks());
 
-test('after the replacement, the next call puts the hook back: a refused proxy fails open, exactly once', async () => {
-  const m = model(`http://127.0.0.1:${await refusedPort()}`); // built before the replacement: only the call can put it back
+test('after the replacement, a refused proxy does not fail open; a call that bypassed the hook warns once', async () => {
+  const m = model(`http://127.0.0.1:${await refusedPort()}`);
   await model(at('ok')).generateContent('hi');        // our hook installed (this call reaches the provider, via the proxy)
   installReplacingLibrary();
   reset();
-  await m.generateContent('hi');
-  expect(directHosts).toEqual(['generativelanguage.googleapis.com']);
-  expect(of('provider').map(via)).toEqual(['direct']);
-});
-
-test('and a reset after the forward still does not', async () => {
-  await expect(model(at('reset')).generateContent('hi')).rejects.toThrow();
+  await expect(m.generateContent('hi')).rejects.toThrow();
+  await expect(m.generateContent('hi')).rejects.toThrow();
   expect(directHosts).toEqual([]);
-  expect(of('provider').map(via)).toEqual(['proxy']);
+  expect(of('provider')).toEqual([]);
+  expect(warn.mock.calls.filter((c) => /fetch hook/.test(String(c[0])))).toHaveLength(0); // failures do not prove a bypass
+  await model(at('ok')).generateContent('hi');
+  await model(at('ok')).generateContent('hi');
+  expect(warn.mock.calls.filter((c) => /fetch hook/.test(String(c[0])))).toHaveLength(1);
 });
