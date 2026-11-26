@@ -102,21 +102,23 @@ The TOLVYN proxy strips all six headers before forwarding the request upstream �
 
 ## Fail-open behavior
 
-If TOLVYN's proxy is unreachable, the SDK automatically retries the request directly against the provider (requires `openAIApiKey` / `anthropicApiKey` / `googleApiKey` / `deepSeekApiKey` to be set). Disable with `failOpen: false`.
+If TOLVYN cannot be reached, the SDK sends the request directly to the provider with your provider key
+(`openAIApiKey`, `anthropicApiKey`, `googleApiKey` or `deepSeekApiKey`). Turn this off with `failOpen: false`.
 
-Triggers only when the request never reached TOLVYN: connection refused, DNS failure,
-a timeout while connecting, or a failed TLS handshake — or on an HTTP 503 carrying
-`X-Tolvyn-Unavailable: 1` (not available for Google, whose SDK hides response headers).
+It goes direct only when the request was never sent to TOLVYN: the connection was refused, the name did not
+resolve, connecting timed out or the TLS handshake failed; or TOLVYN answered 503 with `X-Tolvyn-Unavailable: 1`,
+which it sends only when it did not forward the request. For Google, the SDK tells these apart from the connection
+attempt itself, without an extra request.
 
-Fail-open does NOT trigger on: 4xx errors (auth failures, budget and rate limits, kill
-switch, bad requests), a plain 503 (the provider's own, passed through), or a timeout
-or reset after the request was sent — TOLVYN may already have forwarded it, and a
-direct retry would be a second, unmetered provider call.
+Once a request has been sent, any error is returned to your code. The SDK does not send the same request again
+directly, because the provider may already be serving it. It does not go direct on a 4xx (authentication, budget
+and rate limits, the kill switch, a bad request) or on the provider's own 503.
 
-The direct request never carries `X-Tolvyn-*` headers, whether set on the client or
-per request.
+The direct request carries your provider key and nothing else of TOLVYN's: no `X-Tolvyn-*` header and no TOLVYN
+key, including any you put in custom headers. Requests that go direct are not metered, budget-checked or attributed.
 
-Requests that fail open bypass the proxy and are not metered for that call.
+The SDK does not follow redirects from the proxy URL: a redirect is returned as an error, so your keys are not sent
+to another address.
 
 ## Environment variables
 
@@ -127,7 +129,7 @@ Requests that fail open bypass the proxy and are not metered for that call.
 | `ANTHROPIC_API_KEY` | For fail-open | Fallback Anthropic key if proxy unreachable |
 | `GOOGLE_API_KEY` | For fail-open | Fallback Google key if proxy unreachable (`generateContent` in v1.0.6+; `generateContentStream`/`countTokens`/`embedContent`/`batchEmbedContents` in v1.0.10+) |
 | `DEEPSEEK_API_KEY` | For fail-open | Fallback DeepSeek key if proxy unreachable (v1.0.9+) |
-| `TOLVYN_PROXY_URL` | No | Override proxy URL |
+| `TOLVYN_PROXY_URL` | No | Override the proxy URL. It must start with `https://`; `http://` is accepted only for `localhost`, `127.0.0.1` and `[::1]`. A host other than `proxy.tolvyn.io` prints a one-time warning, because your TOLVYN key and your prompts are sent to it. |
 
 ## API keys
 

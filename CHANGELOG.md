@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.0.16 — unreleased
+
+### Security
+
+- **A proxy URL must start with `https://`** (`http://` only for `localhost`, `127.0.0.1` and `[::1]`), and a proxy host
+  other than `proxy.tolvyn.io` prints a one-time warning naming it.
+- **Redirects from the proxy are no longer followed**, with fail-open on or off: a redirect is an error, so no key is
+  sent to another address.
+- **Google fail-open goes direct only when the request was never sent to TOLVYN**, known from the connection attempt
+  itself, without an extra request. A call that failed after it was sent is no longer sent to Google a second time.
+- **Google's direct request carries no credentials from custom headers** (`Authorization`, `x-api-key`,
+  `x-goog-api-key`, `X-Tolvyn-*`) and ignores a per-call `baseUrl`.
+
 ## 1.0.15 — 2026-11-13
 
 ### Documentation
