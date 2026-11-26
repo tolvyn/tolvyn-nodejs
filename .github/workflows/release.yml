@@ -1,5 +1,5 @@
 # Publish tolvyn to npm from a version tag, by trusted publishing (OIDC): no npm token exists anywhere, and npm attaches
-# provenance that names this repository, this workflow and the commit. The publish job waits for the founder's
+# provenance that names this repository, this workflow and the commit. The publish job waits for a maintainer's
 # approval in the `npm` environment. Runs only on a v* tag push. Every action is pinned to a full commit SHA, the
 # release tag it was resolved from in the comment beside it.
 name: release

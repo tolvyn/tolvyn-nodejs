@@ -1,6 +1,6 @@
 /**
  * Node Google fail-open, one rule (D1): go direct only when the request was never sent.
- * H4 (D8): a call that failed after its request was sent never retries directly: the proxy forwards, then resets
+ * H4 (design H): a call that failed after its request was sent never retries directly: the proxy forwards, then resets
  * (still listening), closes and stops listening, hangs past the SDK's timeout, answers 500 or 503 without the marker.
  * A refused connection goes direct exactly once. BE-655: the direct retry carries no credential from custom headers.
  * BE-613: the direct retry ignores a per-call baseUrl.

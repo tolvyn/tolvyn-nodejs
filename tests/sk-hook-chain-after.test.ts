@@ -1,4 +1,4 @@
-/** H3 (D8): another library's fetch wrapper installed AFTER ours: it wraps our hook, and the scope still reaches it. */
+/** H3 (design H): another library's fetch wrapper installed AFTER ours: it wraps our hook, and the scope still reaches it. */
 import { appRequests, at, closeAll, directHosts, installTraceWrapper, model, of, refusedPort, reset, setup, via } from './helpers/sk-hook-chain';
 
 let plain: string[] = [];

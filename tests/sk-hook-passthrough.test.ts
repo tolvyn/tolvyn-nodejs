@@ -1,5 +1,5 @@
 /**
- * D8, design H, conditions H1 and H2. The tests in this file run in order: the first runs before any Google call.
+ * Design H, conditions H1 and H2. The tests in this file run in order: the first runs before any Google call.
  * H1: the hook is installed once and decides per call (AsyncLocalStorage); globalThis.fetch is never assigned around a
  *     call: one assignment in the whole file, the same function before, during and after 50 concurrent calls.
  * H2: every request outside a TOLVYN Google call reaches its server exactly as without the hook: method, path, raw

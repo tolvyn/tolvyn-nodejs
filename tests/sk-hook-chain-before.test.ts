@@ -1,4 +1,4 @@
-/** H3 (D8): another library's fetch wrapper installed BEFORE ours. In order: the first test runs before any Google call. */
+/** H3 (design H): another library's fetch wrapper installed BEFORE ours. In order: the first test runs before any Google call. */
 import { appRequests, at, closeAll, directHosts, installTraceWrapper, model, of, refusedPort, reset, setup, via } from './helpers/sk-hook-chain';
 
 let withTraceOnly: string[] = [];

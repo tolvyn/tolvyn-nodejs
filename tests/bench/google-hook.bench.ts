@@ -1,11 +1,11 @@
 /**
- * Gate 2's latency numbers for D8 (not a test; not published: `files` is dist and src). Loopback only.
+ * Latency numbers for design H (not a test; not published: `files` is dist and src). Loopback only.
  *   node node_modules/.bin/jest --rootDir . --testMatch '**' + '/bench/*.bench.ts'
  * Design H: per-call cost of the hook, as the time of a generateContent through a stand-in that answers at once:
  *   (1) the raw Google SDK before the hook exists, (2) TOLVYN calls through the hook, (3) the raw SDK again, now
  *   passing through the hook outside any scope (what every other request in the app pays).
  * Design P: one TCP connect to the proxy before sending, once per 30 s window: a loopback connect here; on the
- *   internet the founder's F8 measurement (curl time_connect to proxy.tolvyn.io).
+ *   internet a measurement (curl time_connect to proxy.tolvyn.io).
  */
 import * as http from 'node:http';
 import * as net from 'node:net';

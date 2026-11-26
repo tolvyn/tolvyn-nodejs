@@ -1,7 +1,7 @@
 /**
- * H3 (D8), the bypass: a library that replaces fetch after ours without calling the one it found. Our hook carries a
- * mark; a TOLVYN Google call that finds the global fetch without it puts the hook back around whatever is there, so
- * the call is still checked: a refused proxy fails open once, a reset after the forward does not.
+ * H3 (design H), the bypass: a library that replaces fetch after ours without calling the one it found. Our hook
+ * carries a mark; a TOLVYN Google call that finds the global fetch without it puts the hook back around whatever is
+ * there, so the call is still checked: a refused proxy fails open once, a reset after the forward does not.
  */
 import { at, closeAll, directHosts, installReplacingLibrary, model, of, refusedPort, reset, setup, via } from './helpers/sk-hook-chain';
 
