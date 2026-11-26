@@ -1,27 +1,34 @@
 /**
- * H3 (design H), the bypass: a library that replaces fetch after ours without calling the one it found. Our hook never
- * sees the call, so nothing records "never sent" and the call never goes direct. The hook is not put over an unknown
- * fetch (that would stack hooks, H1); a call that succeeded without passing through it warns once.
+ * H3 (design H), the bypass: a library that replaces fetch after ours without calling the one it found. The next
+ * TOLVYN Google call finds an unknown global fetch and probes it once (a request the hook answers itself, nothing
+ * sent). The probe does not reach the hook, so the hook goes over that fetch: the call is checked again (a redirect is
+ * refused, fail-open sees the connection), and nothing stacks, since ours is not in that fetch's chain.
  */
-import { at, closeAll, directHosts, installReplacingLibrary, model, of, refusedPort, reset, setup } from './helpers/sk-hook-chain';
+import { at, closeAll, directHosts, installReplacingLibrary, model, of, refusedPort, reset, setup, via } from './helpers/sk-hook-chain';
 
-let warn: jest.SpyInstance;
 beforeAll(async () => { await setup(); });
 afterAll(closeAll);
-beforeEach(() => { reset(); jest.spyOn(console, 'error').mockImplementation(() => undefined); warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined); });
+beforeEach(() => { reset(); jest.spyOn(console, 'error').mockImplementation(() => undefined); jest.spyOn(console, 'warn').mockImplementation(() => undefined); });
 afterEach(() => jest.restoreAllMocks());
 
-test('after the replacement, a refused proxy does not fail open; a call that bypassed the hook warns once', async () => {
-  const m = model(`http://127.0.0.1:${await refusedPort()}`);
+test('after the replacement, the next call is checked again: a refused proxy fails open, exactly once', async () => {
+  const m = model(`http://127.0.0.1:${await refusedPort()}`); // built before the replacement: only the call can fix it
   await model(at('ok')).generateContent('hi');        // our hook installed (this call reaches the provider, via the proxy)
   installReplacingLibrary();
   reset();
-  await expect(m.generateContent('hi')).rejects.toThrow();
-  await expect(m.generateContent('hi')).rejects.toThrow();
+  await m.generateContent('hi');
+  expect(directHosts).toEqual(['generativelanguage.googleapis.com']);
+  expect(of('provider').map(via)).toEqual(['direct']);
+});
+
+test('and a reset after the forward still does not', async () => {
+  await expect(model(at('reset')).generateContent('hi')).rejects.toThrow();
   expect(directHosts).toEqual([]);
-  expect(of('provider')).toEqual([]);
-  expect(warn.mock.calls.filter((c) => /fetch hook/.test(String(c[0])))).toHaveLength(0); // failures do not prove a bypass
-  await model(at('ok')).generateContent('hi');
-  await model(at('ok')).generateContent('hi');
-  expect(warn.mock.calls.filter((c) => /fetch hook/.test(String(c[0])))).toHaveLength(1);
+  expect(of('provider').map(via)).toEqual(['proxy']);
+});
+
+test('the replacement is probed once, not on every call', async () => {
+  const before = globalThis.fetch;
+  for (let i = 0; i < 5; i++) await model(at('ok')).generateContent('hi');
+  expect(globalThis.fetch).toBe(before);
 });

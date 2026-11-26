@@ -20,4 +20,5 @@ test('package.json asks for openai 4.63.0 or later, within 4.x, and the lock say
   expect(range.startsWith('^4.')).toBe(true);
   expect(atLeast(floor(range), [4, 63, 0])).toBe(true);
   expect(lock.packages[''].dependencies.openai).toBe(range);
+  expect(atLeast(lock.packages['node_modules/openai'].version.split('.').map(Number), [4, 63, 0])).toBe(true);
 });
