@@ -230,7 +230,9 @@ export function makeFailOpenFetch(
     if (body === undefined && isRequest && (input as Request).body) {
       body = await (input as Request).clone().arrayBuffer();
     }
-    const canReplay = isReplayableBody(body);
+    // Direct only on a request's first attempt: the provider SDK numbers its retries in x-stainless-retry-count, and a
+    // retry may follow an attempt that was sent (D1: fail open only when the request was never sent).
+    const canReplay = isReplayableBody(body) && (headers.get('x-stainless-retry-count') ?? '0') === '0';
 
     let res: Response | undefined;
     try {
