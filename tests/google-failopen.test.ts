@@ -12,7 +12,7 @@
  * connection error; the direct fallback client (GOOGLE key) succeeds. This
  * proves each method fails over to the real Google endpoint with GOOGLE_API_KEY.
  *
- * Since 1.0.16 the wrapper goes direct only on the fetch hook's evidence that no attempt was sent, so the proxy
+ * Since 1.0.15 the wrapper goes direct only on the fetch hook's evidence that no attempt was sent, so the proxy
  * client really attempts a connection, to a loopback port nothing listens on (an error code alone is not evidence).
  */
 

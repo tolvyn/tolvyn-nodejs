@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.16 — unreleased
+## 1.0.15 — unreleased
 
 ### Security
 
@@ -26,11 +26,9 @@
   (openai-node's changelog, 4.63.0 of 2024-09-20: "send retry count header", #1087). Fail-open needs that number to
   tell a first attempt from a retry.
 
-## 1.0.15 — 2026-11-13
-
 ### Documentation
 
-- README: providers and wording updated; no code change.
+- README: providers and wording updated (13 Nov). That change was numbered 1.0.15 but never published; it ships here.
 
 ## 1.0.14 — 2026-11-04
 
