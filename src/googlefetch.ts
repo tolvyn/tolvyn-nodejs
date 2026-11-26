@@ -12,9 +12,8 @@
  *
  * Outside a scope, or to any other origin, the hook calls the fetch it wrapped with the same `this` and the same
  * arguments: nothing is copied or added. globalThis.fetch is assigned once, never around a call. It is assigned again
- * only when a TOLVYN Google call finds the global fetch back at one the hook wrapped (a test framework or a mocking
- * library restored it), or finds an unknown fetch that a one-time probe shows does not call ours (a library replaced
- * it). A fetch that does call ours is left alone, so hooks never stack.
+ * only when a TOLVYN Google call finds a global fetch that a one-time probe shows does not call ours (a test framework
+ * restored the original, a library replaced it). A fetch that does call ours is left alone, so hooks never stack.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { isProxyError, refuseRedirect } from './failopen.js';
@@ -33,21 +32,15 @@ export interface GoogleCallScope {
 }
 
 const SCOPE = Symbol.for('tolvyn.googleCallScope');
-const WRAPPED = Symbol.for('tolvyn.googleFetchWrapped');
-const INSTALLED = Symbol.for('tolvyn.googleFetchHookInstalled');
 const CHECKED = Symbol.for('tolvyn.googleFetchChecked');
 type Global = typeof globalThis & {
   [SCOPE]?: AsyncLocalStorage<GoogleCallScope>;
-  [WRAPPED]?: WeakSet<object>;
-  [INSTALLED]?: boolean;
   [CHECKED]?: WeakMap<object, Promise<void>>;
 };
 const g = globalThis as Global;
 // One store and one hook for every copy of this package in the process (its CommonJS and ES builds both loaded, say).
 const store: AsyncLocalStorage<GoogleCallScope> = (g[SCOPE] ??= new AsyncLocalStorage<GoogleCallScope>());
-// Every fetch the hook was put around: the first global fetch, and any it finds again after a restore.
-const wrapped: WeakSet<object> = (g[WRAPPED] ??= new WeakSet<object>());
-// Every global fetch already known to reach the hook (our hooks, and fetches whose probe did), or being probed.
+// Every global fetch known to reach the hook (our hooks, and fetches whose probe did), or being probed.
 const checked: WeakMap<object, Promise<void>> = (g[CHECKED] ??= new WeakMap<object, Promise<void>>());
 const PROBE_URL = 'data:text/plain,tolvyn-fetch-probe';
 
@@ -65,7 +58,7 @@ function wrap(inner: typeof fetch): void {
   const hook = function tolvynGoogleFetchHook(this: unknown, ...args: unknown[]): Promise<Response> {
     const scope = store.getStore();
     if (scope?.probe) {
-      scope.seen = true; // a probe (ensureHookReached) is answered here: nothing is sent
+      scope.seen = true; // a probe (installGoogleFetchHook) is answered here: nothing is sent
       return Promise.resolve(new Response(''));
     }
     const href = scope ? hrefOf(args[0]) : undefined;
@@ -85,29 +78,17 @@ function wrap(inner: typeof fetch): void {
       return refuseRedirect(res, href);
     })();
   };
-  wrapped.add(inner);
   checked.set(hook, Promise.resolve());
-  g[INSTALLED] = true;
   g.fetch = hook as typeof fetch;
 }
 
-/** Puts the hook around the global fetch: the first time, and again only around a fetch it wrapped before. */
-export function installGoogleFetchHook(): void {
-  const inner = g.fetch;
-  if (typeof inner !== 'function') return;
-  // Once installed, only a fetch the hook wrapped before gets it again; our own hook, or an unknown fetch on top of
-  // it (which may call it), is left to ensureHookReached.
-  if (g[INSTALLED] && !wrapped.has(inner)) return;
-  wrap(inner);
-}
-
 /**
- * An unknown global fetch (another library's, put there after ours) is probed once, by a request the hook answers
- * itself: nothing leaves the process. If the probe reaches the hook, that fetch calls ours and is left alone. If it
- * does not, that fetch replaced ours without calling it, so the hook goes over it: ours is not in its chain, so
- * nothing stacks. Calls running at the same time wait for the same probe.
+ * Makes sure the global fetch reaches the hook. A global fetch not seen before (the first one, one a test framework
+ * restored, another library's) is probed once, by a request the hook answers itself: nothing leaves the process. If
+ * the probe reaches the hook, that fetch calls ours and is left alone. If it does not, the hook goes over it: ours is
+ * not in its chain, so nothing stacks. Calls running at the same time wait for the same probe.
  */
-function ensureHookReached(): Promise<void> {
+export function installGoogleFetchHook(): Promise<void> {
   const f = g.fetch;
   if (typeof f !== 'function') return Promise.resolve();
   let probing = checked.get(f);
@@ -119,7 +100,9 @@ function ensureHookReached(): Promise<void> {
       } catch {
         // a fetch that refuses the probe's data: URL does not reach ours either
       }
-      if (!probe.seen && g.fetch === f) wrap(f);
+      if (probe.seen) return;
+      checked.delete(f); // it does not reach the hook: probed again if it ever comes back as the global fetch
+      if (g.fetch === f) wrap(f);
     })();
     checked.set(f, probing);
   }
@@ -128,7 +111,6 @@ function ensureHookReached(): Promise<void> {
 
 /** Runs one TOLVYN Google call in its own scope; the scope is read after the call settles. */
 export function inGoogleCall<T>(proxyUrl: string, fn: () => Promise<T>): { scope: GoogleCallScope; result: Promise<T> } {
-  installGoogleFetchHook();
   const scope: GoogleCallScope = { origin: new URL(proxyUrl).origin, neverSent: false, sent: false, seen: false };
-  return { scope, result: ensureHookReached().then(() => store.run(scope, fn)) };
+  return { scope, result: installGoogleFetchHook().then(() => store.run(scope, fn)) };
 }

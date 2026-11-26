@@ -12,7 +12,7 @@ const stub = (async () => res) as unknown as typeof fetch;
 
 test('hook cost per call', async () => {
   globalThis.fetch = stub;
-  installGoogleFetchHook();
+  await installGoogleFetchHook();
   const hooked = globalThis.fetch;
   const url = 'http://127.0.0.1:9/v1/proxy/google/v1beta/models/m:generateContent';
   const loop = async (f: () => Promise<unknown>) => { const t = process.hrtime.bigint(); for (let i = 0; i < N; i++) await f(); return Number(process.hrtime.bigint() - t) / N; };
