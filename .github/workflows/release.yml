@@ -13,10 +13,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@PIN_ME # v4.2.2
+      - uses: actions/checkout@PIN_ME # v5.0.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@PIN_ME # v4.2.0
+      - uses: actions/setup-node@PIN_ME # v5.0.0
         with:
           node-version: '24'
       - name: The tag is the package's version
@@ -25,7 +25,7 @@ jobs:
       - run: npm test
       - name: Build, pack, and load the tarball from a clean directory (the tarball that is published)
         run: bash scripts/verify-pack.sh
-      - uses: actions/upload-artifact@PIN_ME # v4.6.0
+      - uses: actions/upload-artifact@PIN_ME # v5.0.0
         with:
           name: package
           path: tolvyn-*.tgz
@@ -39,13 +39,13 @@ jobs:
     permissions:
       id-token: write
     steps:
-      - uses: actions/setup-node@PIN_ME # v4.2.0
+      - uses: actions/setup-node@PIN_ME # v5.0.0
         with:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
       - name: npm 11.5.1 (trusted publishing needs 11.5.1 or later)
         run: npm install -g --ignore-scripts npm@11.5.1
-      - uses: actions/download-artifact@PIN_ME # v4.1.8
+      - uses: actions/download-artifact@PIN_ME # v5.0.0
         with:
           name: package
       - name: Publish the tested tarball (provenance is attached)
