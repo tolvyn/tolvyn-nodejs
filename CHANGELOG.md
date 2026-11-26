@@ -20,6 +20,12 @@
 - **A Google model from cached content goes through TOLVYN.** Before, it went to Google with your TOLVYN key. It has no
   fail-open.
 
+### Dependencies
+
+- **openai 4.63.0 or later** (was 4.0.0): 4.63.0 is the first 4.x that numbers its retries in `x-stainless-retry-count`
+  (openai-node's changelog, 4.63.0 of 2024-09-20: "send retry count header", #1087). Fail-open needs that number to
+  tell a first attempt from a retry.
+
 ## 1.0.15 — 2026-11-13
 
 ### Documentation
