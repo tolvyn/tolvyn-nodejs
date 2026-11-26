@@ -119,6 +119,32 @@ test('BE-654: a retrying fetch wrapper outside ours: attempt 1 was forwarded, at
   }
 });
 
+test('BE-654: a fetch wrapper that retries a 5xx: attempt 1 answered 500, attempt 2 refused: never direct', async () => {
+  await model(at('ok')).generateContent('hi');
+  const inner = globalThis.fetch;
+  globalThis.fetch = async function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
+    const r = await (inner as any).call(this, input, init);
+    return r.status >= 500 ? (inner as any).call(this, input, init) : r;
+  } as typeof fetch;
+  try {
+    const s: http.Server = http.createServer(async (req, res) => {
+      const b = await readBody(req);
+      seen.push({ server: 'once500', method: req.method!, path: req.url!, headers: req.headers, body: b });
+      await forward(req, b);
+      res.writeHead(500, { 'content-type': 'application/json', connection: 'close' });
+      res.end('{"error":{"code":500}}');
+      s.close();
+    });
+    await listen('once500', s);
+    reset();
+    await expect(model(at('once500')).generateContent('hi')).rejects.toThrow();
+    expect(of('provider').map(via)).toEqual(['proxy']);
+    expect(directHosts).toEqual([]);
+  } finally {
+    globalThis.fetch = inner;
+  }
+});
+
 test('the hook is put back after something restores fetch: a redirect is still refused', async () => {
   await model(at('ok')).generateContent('hi'); // our hook installed
   globalThis.fetch = fetchBeforeOurHook;       // what jest.restoreAllMocks, msw or nock do on teardown

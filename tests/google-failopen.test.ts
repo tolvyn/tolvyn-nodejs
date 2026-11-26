@@ -11,6 +11,9 @@
  * We mock @google/generative-ai: the proxy client (TOLVYN key) throws a
  * connection error; the direct fallback client (GOOGLE key) succeeds. This
  * proves each method fails over to the real Google endpoint with GOOGLE_API_KEY.
+ *
+ * Since 1.0.16 the wrapper goes direct only on the fetch hook's evidence that no attempt was sent, so the proxy
+ * client really attempts a connection, to a loopback port nothing listens on (an error code alone is not evidence).
  */
 
 // jest.mock factory may only reference variables prefixed with `mock`.
@@ -37,8 +40,10 @@ jest.mock('@google/generative-ai', () => {
             // A genuine API error (e.g. 400) must NOT trigger fail-over.
             throw Object.assign(new Error('bad request'), { status: 400 });
           }
-          // Simulate the TOLVYN proxy being unreachable.
-          throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' });
+          // The TOLVYN proxy unreachable: a connection attempt that is refused.
+          const base = (requestOptions as { baseUrl: string }).baseUrl;
+          await fetch(`${base}/v1beta/models/m:${method}`, { method: 'POST', body: '{}' });
+          throw new Error('unreachable: the fetch above must fail');
         }
         // Direct-to-Google fallback path succeeds.
         return { servedBy: 'google-direct', key, method };
@@ -56,14 +61,17 @@ jest.mock('@google/generative-ai', () => {
 });
 
 import { Google } from '../src/google';
+import { refusedPort } from './helpers/sk-net';
 
 const GOOGLE_KEY = 'goog-fallback-key';
+let refused = 0;
+beforeAll(async () => { refused = await refusedPort(); });
 
 function makeModel(): Record<string, (...args: unknown[]) => Promise<unknown>> {
   const client = new Google({
     tolvynApiKey: 'tlv_live_test',
     googleApiKey: GOOGLE_KEY,
-    proxyUrl: 'https://proxy.tolvyn.io/v1/proxy/google',
+    proxyUrl: `http://127.0.0.1:${refused}/v1/proxy/google`,
   });
   return client.getGenerativeModel({ model: 'gemini-1.5-flash' }) as unknown as Record<
     string,
