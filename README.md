@@ -107,8 +107,9 @@ If TOLVYN cannot be reached, the SDK sends the request directly to the provider 
 
 It goes direct only when the request was never sent to TOLVYN: the connection was refused, the name did not
 resolve, connecting timed out or the TLS handshake failed; or TOLVYN answered 503 with `X-Tolvyn-Unavailable: 1`,
-which it sends only when it did not forward the request. For Google, the SDK tells these apart from the connection
-attempt itself, without an extra request.
+which it sends only when it did not forward the request (not for Google: there, that 503 is returned to your code).
+For Google, the SDK tells a refused connection from a sent request by the connection attempt itself, without an
+extra request; chat sessions and models from cached content do not fail open.
 
 Once a request has been sent, any error is returned to your code. The SDK does not send the same request again
 directly, because the provider may already be serving it. It does not go direct on a 4xx (authentication, budget

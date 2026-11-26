@@ -1,7 +1,7 @@
 # Publish tolvyn to npm from a version tag, by trusted publishing (OIDC): no npm token exists anywhere, and npm attaches
 # provenance that names this repository, this workflow and the commit. The publish job waits for the founder's
-# approval in the `npm` environment. Runs only on a v* tag push. Every action is pinned to a full commit SHA
-# (~/tolvyn-builds/SK-scripts/pin-actions.sh resolves the tags in the comments before the first push).
+# approval in the `npm` environment. Runs only on a v* tag push. Every action is pinned to a full commit SHA, the
+# release tag it was resolved from in the comment beside it.
 name: release
 on:
   push:
@@ -23,24 +23,30 @@ jobs:
         run: test "v$(node -p 'require("./package.json").version')" = "$GITHUB_REF_NAME"
       - run: npm ci
       - run: npm test
-      - run: bash scripts/verify-pack.sh
+      - name: Build, pack, and load the tarball from a clean directory (the tarball that is published)
+        run: bash scripts/verify-pack.sh
+      - uses: actions/upload-artifact@PIN_ME # v4.6.0
+        with:
+          name: package
+          path: tolvyn-*.tgz
+          if-no-files-found: error
+  # The only job holding id-token: no checkout, no dependency install, no lifecycle script; it publishes the tested
+  # tarball. npm is pinned exactly and installed without scripts.
   publish:
     needs: test
     runs-on: ubuntu-24.04
     environment: npm
     permissions:
-      contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@PIN_ME # v4.2.2
-        with:
-          persist-credentials: false
       - uses: actions/setup-node@PIN_ME # v4.2.0
         with:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
-      - name: npm 11.5.1 or later (trusted publishing)
-        run: npm install -g npm@^11.5.1
-      - run: npm ci
-      - name: Publish (prepublishOnly builds and checks the pack; provenance is attached)
-        run: npm publish --access public
+      - name: npm 11.5.1 (trusted publishing needs 11.5.1 or later)
+        run: npm install -g --ignore-scripts npm@11.5.1
+      - uses: actions/download-artifact@PIN_ME # v4.1.8
+        with:
+          name: package
+      - name: Publish the tested tarball (provenance is attached)
+        run: npm publish ./tolvyn-*.tgz --access public --ignore-scripts

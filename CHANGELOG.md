@@ -9,9 +9,14 @@
 - **Redirects from the proxy are no longer followed**, with fail-open on or off: a redirect is an error, so no key is
   sent to another address.
 - **Google fail-open goes direct only when the request was never sent to TOLVYN**, known from the connection attempt
-  itself, without an extra request. A call that failed after it was sent is no longer sent to Google a second time.
+  itself, without an extra request. A call that failed after it was sent is no longer sent to Google a second time,
+  also when another library's fetch wrapper retried it.
 - **Google's direct request carries no credentials from custom headers** (`Authorization`, `x-api-key`,
-  `x-goog-api-key`, `X-Tolvyn-*`) and ignores a per-call `baseUrl`.
+  `x-goog-api-key`, `X-Tolvyn-*`), set on the model or per call, and never goes to a `baseUrl` you set.
+- **Google's per-call options follow the same rules**: a `baseUrl` given per call must pass the proxy URL rule and its
+  redirects are refused; an empty `baseUrl` keeps the proxy instead of sending your TOLVYN key to Google.
+- **A Google model from cached content goes through TOLVYN.** Before, it went to Google with your TOLVYN key. It has no
+  fail-open.
 
 ## 1.0.15 — 2026-11-13
 
