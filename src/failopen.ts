@@ -173,6 +173,41 @@ function isReplayableBody(body: unknown): boolean {
   return false; // a stream is consumed by the first attempt and cannot be replayed
 }
 
+/** True for a 3xx, and for the opaque form a `redirect: 'manual'` fetch may return. */
+function isRedirect(res: Response): boolean {
+  return (res.status >= 300 && res.status < 400) || res.type === 'opaqueredirect';
+}
+
+/**
+ * No redirect is followed with a key on the request (BE-611). Undici drops `Authorization` on a hop to another host,
+ * but not `x-api-key` or `x-goog-api-key`, and node-fetch keeps them all on a hop within the same domain; so every
+ * request goes out with `redirect: 'manual'` and a redirect is an error. TOLVYN's proxy and the providers' APIs do not
+ * redirect.
+ */
+export async function refuseRedirect(res: Response, url: string): Promise<Response> {
+  if (!isRedirect(res)) return res;
+  await res.body?.cancel();
+  let to = '';
+  try { to = ` to ${new URL(res.headers.get('location') ?? '', url).host}`; } catch { /* no usable location */ }
+  throw new Error(
+    `TOLVYN: ${new URL(url).host} answered ${res.status} with a redirect${to}; it was not followed, so no key was sent ` +
+      'there.',
+  );
+}
+
+/**
+ * The fetch a wrapper uses when fail-open is off: the caller's own fetch if one was given, else the global one at call
+ * time, with redirects refused.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function makeGuardedFetch(inner?: (input: any, init?: any) => Promise<any>): typeof globalThis.fetch {
+  return async function guardedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+    const url = typeof Request !== 'undefined' && input instanceof Request ? input.url : input instanceof URL ? input.href : String(input);
+    const res: Response = await (inner ?? globalThis.fetch)(input, { ...(init ?? {}), redirect: 'manual' });
+    return refuseRedirect(res, url);
+  };
+}
+
 export function makeFailOpenFetch(
   fallbackKey: string,
   directUrl: string,
@@ -199,24 +234,27 @@ export function makeFailOpenFetch(
 
     let res: Response | undefined;
     try {
-      res = await fetch(url, { ...(init ?? {}), method, headers, body, signal });
+      res = await fetch(url, { ...(init ?? {}), method, headers, body, signal, redirect: 'manual' });
     } catch (err: unknown) {
       if (!canReplay || shouldNotFailOpen(err) || !isProxyError(err)) throw err;
     }
     if (res) {
+      await refuseRedirect(res, url); // the request reached the proxy: a redirect is an error, never a fail-open
       if (!canReplay || !isTolvynUnavailable(res)) return res;
       await res.body?.cancel(); // discard TOLVYN's 503 before going direct
     }
     console.error(
       `TOLVYN proxy unreachable — routing direct to ${provider} (fail-open)`,
     );
-    const target = buildFallbackUrl(new URL(url), directUrl);
-    return fetch(target.toString(), {
+    const target = buildFallbackUrl(new URL(url), directUrl).toString();
+    const direct = await fetch(target, {
       ...(init ?? {}),
       method,
       headers: fallbackHeaders(headers, provider, fallbackKey),
       body,
       signal,
+      redirect: 'manual',
     });
+    return refuseRedirect(direct, target);
   };
 }

@@ -2,7 +2,8 @@
  * TOLVYN OpenAI wrapper — thin drop-in over the official openai package.
  */
 import OpenAIBase, { ClientOptions } from 'openai';
-import { makeFailOpenFetch } from './failopen.js';
+import { makeFailOpenFetch, makeGuardedFetch } from './failopen.js';
+import { resolveProxyUrl } from './proxyurl.js';
 
 const OPENAI_DEFAULT_PROXY_URL = 'https://proxy.tolvyn.io/v1/proxy/openai/';
 const OPENAI_DIRECT_URL = 'https://api.openai.com/v1';
@@ -34,10 +35,7 @@ export class OpenAI extends OpenAIBase {
       );
     }
 
-    const proxyUrl =
-      options.proxyUrl ??
-      process.env['TOLVYN_PROXY_URL'] ??
-      OPENAI_DEFAULT_PROXY_URL;
+    const proxyUrl = resolveProxyUrl(options.proxyUrl, OPENAI_DEFAULT_PROXY_URL);
 
     const defaultHeaders: Record<string, string> = {};
     if (options.team)        defaultHeaders['X-Tolvyn-Team']         = options.team;
@@ -64,9 +62,10 @@ export class OpenAI extends OpenAIBase {
       defaultHeaders,
     };
 
-    if (failOpen && fallbackKey && !superOptions.fetch) {
-      superOptions.fetch = makeFailOpenFetch(fallbackKey, OPENAI_DIRECT_URL, 'OpenAI');
-    }
+    // Redirects are refused with fail-open on or off (BE-611); a caller's own fetch is wrapped, not replaced.
+    superOptions.fetch = failOpen && fallbackKey && !superOptions.fetch
+      ? makeFailOpenFetch(fallbackKey, OPENAI_DIRECT_URL, 'OpenAI')
+      : makeGuardedFetch(superOptions.fetch);
 
     super(superOptions);
 

@@ -6,52 +6,36 @@ import {
   ModelParams,
   RequestOptions,
 } from '@google/generative-ai';
-import { connect } from 'node:net';
 import { isProxyError } from './failopen.js';
+import { inGoogleCall, installGoogleFetchHook } from './googlefetch.js';
+import { resolveProxyUrl } from './proxyurl.js';
 
-/**
- * @google/generative-ai rewraps a network failure as
- * `[GoogleGenerativeAI Error]: Error fetching from <url>: fetch failed` and
- * DROPS the cause, so the error alone cannot tell "proxy refused the
- * connection" from "proxy reset after forwarding". Only an error with no HTTP status qualifies at all, and then only
- * if the proxy also refuses a fresh TCP connection right now.
- */
-function isStatuslessFetchError(e: unknown): boolean {
-  if (!e || typeof e !== 'object') return false;
-  const err = e as { status?: unknown; message?: unknown };
-  return err.status === undefined && typeof err.message === 'string' &&
-    /^(\[GoogleGenerativeAI Error\]: )?Error fetching from /.test(err.message);
-}
-
-/** True if a TCP connection to the proxy cannot be opened within `timeoutMs`. */
-export function proxyUnreachable(proxyUrl: string, timeoutMs = 1500): Promise<boolean> {
-  return new Promise((resolve) => {
-    let u: URL;
-    try {
-      u = new URL(proxyUrl);
-    } catch {
-      resolve(false);
-      return;
-    }
-    const port = Number(u.port) || (u.protocol === 'https:' ? 443 : 80);
-    const sock = connect({ host: u.hostname, port });
-    const done = (unreachable: boolean) => {
-      sock.destroy();
-      resolve(unreachable);
-    };
-    sock.setTimeout(timeoutMs, () => done(true));
-    sock.once('connect', () => done(false));
-    sock.once('error', () => done(true));
-  });
-}
-
-/** A copy of `headers` without any X-Tolvyn-* entry, in any casing. */
-function withoutTolvynHeaders(headers: RequestOptions['customHeaders']): Headers {
+/** Custom headers for the direct request: no TOLVYN key in any header, no attribution (BE-655). */
+function withoutCredentials(headers: RequestOptions['customHeaders']): Headers {
   const out = new Headers();
   new Headers(headers ?? {}).forEach((v, k) => {
-    if (!k.toLowerCase().startsWith('x-tolvyn-')) out.set(k, v);
+    const l = k.toLowerCase();
+    if (!l.startsWith('x-tolvyn-') && l !== 'authorization' && l !== 'x-api-key' && l !== 'x-goog-api-key') out.set(k, v);
   });
   return out;
+}
+
+/** The caller's options for the direct client: never a baseUrl (it goes to Google, BE-613), no credential headers. */
+function directOptions(o: RequestOptions | undefined): RequestOptions | undefined {
+  if (!o) return undefined;
+  const { baseUrl: _baseUrl, customHeaders, ...rest } = o;
+  return customHeaders ? { ...rest, customHeaders: withoutCredentials(customHeaders) } : rest;
+}
+
+let warnedBypass = false;
+function warnBypassOnce(): void {
+  if (warnedBypass) return;
+  warnedBypass = true;
+  console.warn(
+    "TOLVYN: a Google request did not pass through TOLVYN's fetch hook (another library replaced fetch without " +
+      'calling the one it found). For these requests Google fail-open is off and redirects from the proxy are not ' +
+      'checked.',
+  );
 }
 
 // The proxy base URL is prepended to Google API paths (/v1beta/models/...).
@@ -97,10 +81,7 @@ export class Google extends GoogleGenerativeAI {
     // This is intentional — keep this comment if you refactor.
     super(tolvynApiKey);
 
-    this._tolvynProxyUrl =
-      options.proxyUrl ??
-      process.env['TOLVYN_PROXY_URL'] ??
-      GOOGLE_DEFAULT_PROXY_URL;
+    this._tolvynProxyUrl = resolveProxyUrl(options.proxyUrl, GOOGLE_DEFAULT_PROXY_URL);
 
     this._tolvynHeaders = {};
     if (options.team)        this._tolvynHeaders['X-Tolvyn-Team']         = options.team;
@@ -126,26 +107,18 @@ export class Google extends GoogleGenerativeAI {
       customHeaders: this._tolvynHeaders,
       ...requestOptions,
     };
+    // A per-call baseUrl is the proxy for this model: the same rule as the client's (BE-612).
+    const proxyUrl = resolveProxyUrl(mergedOptions.baseUrl, this._tolvynProxyUrl);
     const model = super.getGenerativeModel(modelParams, mergedOptions);
+    installGoogleFetchHook();
 
-    // Wrap every GenerativeModel network method so a
-    // proxy-unreachable error retries against the real Google API using the
-    // fallback key. Google's SDK exposes no fetch hook (unlike the
-    // OpenAI/Anthropic wrappers), so we rebuild a direct client — with the
-    // ORIGINAL requestOptions, i.e. WITHOUT the proxy baseUrl, so it hits the
-    // real generativelanguage.googleapis.com — and re-invoke the same method.
-    // (startChat returns a ChatSession with separate plumbing — not yet covered.)
-    if (!this._tolvynFailOpen || !this._tolvynFallbackKey) {
-      return model;
-    }
+    // Every network method runs in a scope the fetch hook reads (googlefetch.ts): a redirect from the proxy is refused,
+    // and the call goes direct to Google only when the hook saw that nothing was sent (D1). Google's SDK exposes no
+    // fetch hook of its own, so the direct client is rebuilt with the caller's options minus every baseUrl and
+    // credential header (BE-613, BE-655), and the same method is called again.
+    const failOpen = this._tolvynFailOpen && !!this._tolvynFallbackKey;
     const fallbackKey = this._tolvynFallbackKey;
-    const proxyUrl = mergedOptions.baseUrl ?? this._tolvynProxyUrl;
-    // The direct client gets the caller's own requestOptions minus every
-    // X-Tolvyn-* header — attribution (X-Tolvyn-User / -End-Customer can be
-    // personal data) must never reach Google.
-    const fallbackOptions: RequestOptions | undefined = requestOptions
-      ? { ...requestOptions, customHeaders: withoutTolvynHeaders(requestOptions.customHeaders) }
-      : undefined;
+    const fallbackOptions = directOptions(requestOptions);
     const failOpenMethods = [
       'generateContent',
       'generateContentStream',
@@ -161,17 +134,14 @@ export class Google extends GoogleGenerativeAI {
       const boundOriginal = original.bind(model);
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (model as any)[method] = async (...args: unknown[]) => {
+        const { scope, result } = inGoogleCall(proxyUrl, () => boundOriginal(...args));
         try {
-          return await boundOriginal(...args);
+          return await result;
         } catch (e) {
-          // Fail open only if the proxy was never reached. A provider 503 comes
-          // back with a status and is rethrown; a reset or timeout after the
-          // proxy forwarded is rethrown unless the proxy is now refusing
-          // connections. (The SDK hides response headers, so an
-          // X-Tolvyn-Unavailable 503 does not fail open for Google.)
-          const unreached = isProxyError(e) ||
-            (isStatuslessFetchError(e) && (await proxyUnreachable(proxyUrl)));
-          if (!unreached) throw e;
+          // Nothing was sent: the hook saw the connection fail, or the error itself carries a connect-phase code.
+          // Anything else (a reset, a timeout, a status, a redirect) may have reached the proxy: never direct.
+          const neverSent = scope.neverSent || isProxyError(e);
+          if (!failOpen || !neverSent || !fallbackKey) throw e;
           console.error(
             'TOLVYN proxy unreachable — routing direct to Google (fail-open)',
           );
@@ -181,7 +151,29 @@ export class Google extends GoogleGenerativeAI {
           );
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           return (fallbackModel as any)[method](...args);
+        } finally {
+          if (!scope.seen) warnBypassOnce();
         }
+      };
+    }
+
+    // A chat session calls the same endpoint through its own plumbing: its requests run in a scope too, so a redirect
+    // from the proxy is refused. Chat has no fail-open (its history lives in the session).
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const startChat = (model as any).startChat?.bind(model);
+    if (typeof startChat === 'function') {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (model as any).startChat = (...a: unknown[]) => {
+        const session = startChat(...a);
+        for (const m of ['sendMessage', 'sendMessageStream'] as const) {
+          const o = session[m]?.bind(session);
+          if (typeof o !== 'function') continue;
+          session[m] = (...args: unknown[]) => {
+            const { scope, result } = inGoogleCall(proxyUrl, () => o(...args));
+            return result.finally(() => { if (!scope.seen) warnBypassOnce(); });
+          };
+        }
+        return session;
       };
     }
     return model;

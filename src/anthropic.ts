@@ -2,7 +2,8 @@
  * TOLVYN Anthropic wrapper — thin drop-in over @anthropic-ai/sdk.
  */
 import AnthropicBase, { ClientOptions } from '@anthropic-ai/sdk';
-import { makeFailOpenFetch } from './failopen.js';
+import { makeFailOpenFetch, makeGuardedFetch } from './failopen.js';
+import { resolveProxyUrl } from './proxyurl.js';
 
 const ANTHROPIC_DEFAULT_PROXY_URL = 'https://proxy.tolvyn.io/v1/proxy/anthropic/';
 const ANTHROPIC_DIRECT_URL = 'https://api.anthropic.com';
@@ -33,10 +34,7 @@ export class Anthropic extends AnthropicBase {
       );
     }
 
-    const proxyUrl =
-      options.proxyUrl ??
-      process.env['TOLVYN_PROXY_URL'] ??
-      ANTHROPIC_DEFAULT_PROXY_URL;
+    const proxyUrl = resolveProxyUrl(options.proxyUrl, ANTHROPIC_DEFAULT_PROXY_URL);
 
     const defaultHeaders: Record<string, string> = {};
     if (options.team)        defaultHeaders['X-Tolvyn-Team']         = options.team;
@@ -63,9 +61,10 @@ export class Anthropic extends AnthropicBase {
       defaultHeaders,
     };
 
-    if (failOpen && fallbackKey && !superOptions.fetch) {
-      superOptions.fetch = makeFailOpenFetch(fallbackKey, ANTHROPIC_DIRECT_URL, 'Anthropic');
-    }
+    // Redirects are refused with fail-open on or off (BE-611); a caller's own fetch is wrapped, not replaced.
+    superOptions.fetch = failOpen && fallbackKey && !superOptions.fetch
+      ? makeFailOpenFetch(fallbackKey, ANTHROPIC_DIRECT_URL, 'Anthropic')
+      : makeGuardedFetch(superOptions.fetch);
 
     super(superOptions);
 

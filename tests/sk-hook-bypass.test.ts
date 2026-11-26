@@ -11,8 +11,9 @@ beforeEach(() => { reset(); jest.spyOn(console, 'error').mockImplementation(() =
 afterEach(() => jest.restoreAllMocks());
 
 test('after the replacement, a refused proxy does not fail open, and the wrapper warns once', async () => {
-  await model(at('ok')).generateContent('hi');        // our hook installed
+  await model(at('ok')).generateContent('hi');        // our hook installed (this call reaches the provider, via the proxy)
   installReplacingLibrary();
+  reset();
   const p = await refusedPort();
   await expect(model(`http://127.0.0.1:${p}`).generateContent('hi')).rejects.toThrow();
   await expect(model(`http://127.0.0.1:${p}`).generateContent('hi')).rejects.toThrow();

@@ -37,6 +37,14 @@ describe.each(Object.keys(make))('%s', (name) => {
   });
 });
 
+describe('Google: a per-call baseUrl is held to the same rule', () => {
+  test('http to another host is refused; https is accepted', () => {
+    const g = new Google({ tolvynApiKey: KEY });
+    expect(() => g.getGenerativeModel({ model: 'm' }, { baseUrl: 'http://example.com/v1/proxy/google' })).toThrow(/https:\/\//);
+    expect(() => g.getGenerativeModel({ model: 'm' }, { baseUrl: 'https://gw-call.example.com/v1/proxy/google' })).not.toThrow();
+  });
+});
+
 describe('the one-time warning', () => {
   test('a host other than proxy.tolvyn.io warns once, naming it, however many clients use it', () => {
     make.OpenAI('https://gw-once.example.com/v1/proxy/openai/');

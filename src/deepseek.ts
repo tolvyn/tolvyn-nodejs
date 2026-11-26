@@ -7,7 +7,8 @@
  * https://api.deepseek.com/v1 (Bearer auth) when the TOLVYN proxy is unreachable.
  */
 import OpenAIBase, { ClientOptions } from 'openai';
-import { makeFailOpenFetch } from './failopen.js';
+import { makeFailOpenFetch, makeGuardedFetch } from './failopen.js';
+import { resolveProxyUrl } from './proxyurl.js';
 
 const DEEPSEEK_DEFAULT_PROXY_URL = 'https://proxy.tolvyn.io/v1/proxy/deepseek/';
 const DEEPSEEK_DIRECT_URL = 'https://api.deepseek.com/v1';
@@ -39,10 +40,7 @@ export class DeepSeek extends OpenAIBase {
       );
     }
 
-    const proxyUrl =
-      options.proxyUrl ??
-      process.env['TOLVYN_PROXY_URL'] ??
-      DEEPSEEK_DEFAULT_PROXY_URL;
+    const proxyUrl = resolveProxyUrl(options.proxyUrl, DEEPSEEK_DEFAULT_PROXY_URL);
 
     const defaultHeaders: Record<string, string> = {};
     if (options.team)        defaultHeaders['X-Tolvyn-Team']         = options.team;
@@ -69,9 +67,10 @@ export class DeepSeek extends OpenAIBase {
       defaultHeaders,
     };
 
-    if (failOpen && fallbackKey && !superOptions.fetch) {
-      superOptions.fetch = makeFailOpenFetch(fallbackKey, DEEPSEEK_DIRECT_URL, 'DeepSeek');
-    }
+    // Redirects are refused with fail-open on or off (BE-611); a caller's own fetch is wrapped, not replaced.
+    superOptions.fetch = failOpen && fallbackKey && !superOptions.fetch
+      ? makeFailOpenFetch(fallbackKey, DEEPSEEK_DIRECT_URL, 'DeepSeek')
+      : makeGuardedFetch(superOptions.fetch);
 
     super(superOptions);
 
