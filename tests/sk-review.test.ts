@@ -145,6 +145,24 @@ test('BE-654: a fetch wrapper that retries a 5xx: attempt 1 answered 500, attemp
   }
 });
 
+test('D1: a retry by the OpenAI SDK after a sent attempt never goes direct (x-stainless-retry-count)', async () => {
+  const s: http.Server = http.createServer(async (req) => {
+    const b = await readBody(req);
+    seen.push({ server: 'gone', method: req.method!, path: req.url!, headers: req.headers, body: b });
+    await forward(req, b);
+    s.close();
+    req.socket.resetAndDestroy();
+  });
+  await listen('gone', s);
+  reset();
+  const { OpenAI } = await import('../src/client');
+  const c = new OpenAI({ tolvynApiKey: KEY, openAIApiKey: PK, proxyUrl: `${at('gone')}/v1/proxy/openai/`, maxRetries: 1 });
+  await expect(c.chat.completions.create({ model: 'm', messages: [{ role: 'user', content: 'hi' }] })).rejects.toThrow();
+  expect(of('gone')).toHaveLength(1);
+  expect(of('provider').map(via)).toEqual(['proxy']);
+  expect(directHosts).toEqual([]);
+});
+
 test('the hook is put back after something restores fetch: a redirect is still refused', async () => {
   await model(at('ok')).generateContent('hi'); // our hook installed
   globalThis.fetch = fetchBeforeOurHook;       // what jest.restoreAllMocks, msw or nock do on teardown
