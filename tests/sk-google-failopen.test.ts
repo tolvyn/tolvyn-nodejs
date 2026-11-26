@@ -55,9 +55,30 @@ const sentThenFails: Record<string, (req: http.IncomingMessage, res: http.Server
 
 describe('H4: a call that failed after its request was sent never goes direct', () => {
   let n = 0;
-  test.each(Object.keys(sentThenFails))('generateContent, the proxy forwarded, then %s', async (mode) => {
-    const base = await proxyThat(`h4-${n++}`, sentThenFails[mode]);
-    await expect(call(model(base, { timeout: 400 }), 'generateContent')).rejects.toThrow();
+  // No timeout here: each of these fails on its own once the proxy has forwarded, so nothing races the forward.
+  test.each(Object.keys(sentThenFails).filter((m) => m !== 'hangs past the timeout'))(
+    'generateContent, the proxy forwarded, then %s', async (mode) => {
+      const base = await proxyThat(`h4-${n++}`, sentThenFails[mode]);
+      await expect(call(model(base), 'generateContent')).rejects.toThrow();
+      expect(of('provider').map(via)).toEqual(['proxy']);
+      expect(directHosts).toEqual([]);
+    });
+  // The SDK's timeout is a setTimeout that aborts the fetch. Only setTimeout and setInterval are faked, so sockets and
+  // promises run as usual, and the timeout fires when the test says: after the proxy has forwarded the request. With
+  // a real 400 ms timer, a slow forward could lose the race and the call ended before anything was sent.
+  test('generateContent, the proxy forwarded, then hangs past the timeout', async () => {
+    let forwarded!: () => void;
+    const sent = new Promise<void>((r) => (forwarded = r));
+    const base = await proxyThat('h4-hang', () => forwarded());
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'queueMicrotask', 'hrtime', 'performance', 'Date'] });
+    try {
+      const failed = expect(call(model(base, { timeout: 400 }), 'generateContent')).rejects.toThrow();
+      await sent;
+      jest.advanceTimersByTime(400);
+      await failed;
+    } finally {
+      jest.useRealTimers();
+    }
     expect(of('provider').map(via)).toEqual(['proxy']);
     expect(directHosts).toEqual([]);
   });
