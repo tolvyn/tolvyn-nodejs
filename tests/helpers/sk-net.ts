@@ -92,7 +92,7 @@ export function installProviderRedirect(): void {
   const w = function (this: unknown, ...args: unknown[]) {
     const input = args[0] as RequestInfo | URL;
     const u = new URL(input instanceof Request ? input.url : String(input));
-    if (u.hostname !== '127.0.0.1' && u.hostname !== 'localhost') {
+    if ((u.protocol === 'http:' || u.protocol === 'https:') && u.hostname !== '127.0.0.1' && u.hostname !== 'localhost') {
       directHosts.push(u.hostname);
       u.protocol = 'http:'; u.hostname = '127.0.0.1'; u.port = String(port.provider);
       return (inner as any).call(this, u.toString(), args[1]);

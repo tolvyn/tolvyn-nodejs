@@ -46,18 +46,6 @@ function proxiedCall(args: unknown[], proxyUrl: string): { args: unknown[]; prox
 /** A call's arguments for the direct retry: its own options lose their baseUrl and credential headers (BE-613, BE-655). */
 const directArgs = (args: unknown[]): unknown[] => (isOptions(args[1]) ? [args[0], directOptions(args[1]), ...args.slice(2)] : args);
 
-let warnedBypass = false;
-/** A call that succeeded without passing through the hook proves another library replaced fetch without calling ours. */
-function warnIfBypassed(seen: boolean): void {
-  if (seen || warnedBypass) return;
-  warnedBypass = true;
-  console.warn(
-    "TOLVYN: a Google request did not pass through TOLVYN's fetch hook (another library replaced fetch without " +
-      'calling the one it found). For these requests Google fail-open is off and redirects from the proxy are not ' +
-      'refused.',
-  );
-}
-
 const FAIL_OPEN_METHODS = ['generateContent', 'generateContentStream', 'countTokens', 'embedContent', 'batchEmbedContents'] as const;
 
 // The proxy base URL is prepended to Google API paths (/v1beta/models/...).
@@ -159,9 +147,7 @@ export class Google extends GoogleGenerativeAI {
         const call = proxiedCall(args, proxyUrl);
         const { scope, result } = inGoogleCall(call.proxyUrl, () => original(...call.args));
         try {
-          const r = await result;
-          warnIfBypassed(scope.seen);
-          return r;
+          return await result;
         } catch (e) {
           // Anything but "refused while connecting, no attempt sent" (a reset, a timeout, a status, a redirect, a fetch
           // that did not pass through the hook) may have reached the proxy: never direct.
@@ -183,10 +169,7 @@ export class Google extends GoogleGenerativeAI {
           if (typeof o !== 'function') continue;
           session[sm] = async (...args: unknown[]) => {
             const call = proxiedCall(args, proxyUrl);
-            const { scope, result } = inGoogleCall(call.proxyUrl, () => o(...call.args));
-            const r = await result;
-            warnIfBypassed(scope.seen);
-            return r;
+            return inGoogleCall(call.proxyUrl, () => o(...call.args)).result;
           };
         }
         return session;
