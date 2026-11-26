@@ -19,6 +19,9 @@
   redirects are refused; an empty `baseUrl` keeps the proxy instead of sending your TOLVYN key to Google.
 - **A Google model from cached content goes through TOLVYN.** Before, it went to Google with your TOLVYN key. It has no
   fail-open.
+- **Google's checks survive another library's `fetch`.** When a call finds a global `fetch` it has not seen, it checks
+  once, without a network request, whether that `fetch` calls TOLVYN's. If it does not (a test framework restored the
+  original, or a library replaced it), TOLVYN's check goes back on top, so redirects stay refused.
 
 ### Dependencies
 
