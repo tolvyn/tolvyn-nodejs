@@ -11,9 +11,9 @@
  * further is recorded as sent, so a retrying wrapper outside ours cannot turn a forwarded call into a direct one.
  *
  * Outside a scope, or to any other origin, the hook calls the fetch it wrapped with the same `this` and the same
- * arguments: nothing is copied or added. globalThis.fetch is assigned once, never around a call; the hook carries a
- * mark, and a TOLVYN Google call that finds the global fetch without it (restored by a test framework, replaced by a
- * library) puts the hook back around whatever is there.
+ * arguments: nothing is copied or added. globalThis.fetch is assigned once, never around a call. It is assigned again
+ * only when a TOLVYN Google call finds the global fetch back at one the hook wrapped (a test framework or a mocking
+ * library restored it); never over an unknown fetch, which may be a wrapper of ours, so hooks never stack.
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { isProxyError, refuseRedirect } from './failopen.js';
@@ -25,14 +25,23 @@ export interface GoogleCallScope {
   neverSent: boolean;
   /** The hook saw an attempt of this call get further: a response, or an error after connecting. */
   sent: boolean;
+  /** The hook saw this call at all (false when a library replaced fetch without calling the one it found). */
+  seen: boolean;
 }
 
 const SCOPE = Symbol.for('tolvyn.googleCallScope');
-const HOOK = Symbol.for('tolvyn.googleFetchHook');
-type Global = typeof globalThis & { [SCOPE]?: AsyncLocalStorage<GoogleCallScope> };
+const WRAPPED = Symbol.for('tolvyn.googleFetchWrapped');
+const INSTALLED = Symbol.for('tolvyn.googleFetchHookInstalled');
+type Global = typeof globalThis & {
+  [SCOPE]?: AsyncLocalStorage<GoogleCallScope>;
+  [WRAPPED]?: WeakSet<object>;
+  [INSTALLED]?: boolean;
+};
 const g = globalThis as Global;
 // One store and one hook for every copy of this package in the process (its CommonJS and ES builds both loaded, say).
 const store: AsyncLocalStorage<GoogleCallScope> = (g[SCOPE] ??= new AsyncLocalStorage<GoogleCallScope>());
+// Every fetch the hook was put around: the first global fetch, and any it finds again after a restore.
+const wrapped: WeakSet<object> = (g[WRAPPED] ??= new WeakSet<object>());
 
 function hrefOf(input: unknown): string | undefined {
   try {
@@ -43,14 +52,18 @@ function hrefOf(input: unknown): string | undefined {
   }
 }
 
-/** Puts the hook around the global fetch, unless the global fetch is already our hook. */
+/** Puts the hook around the global fetch: the first time, and again only around a fetch it wrapped before. */
 export function installGoogleFetchHook(): void {
-  if (typeof g.fetch !== 'function' || (g.fetch as any)[HOOK]) return;
   const inner = g.fetch;
+  if (typeof inner !== 'function') return;
+  // Once installed, only a fetch the hook wrapped before gets it again; our own hook, or an unknown fetch on top of
+  // it (which may call it), is left alone.
+  if (g[INSTALLED] && !wrapped.has(inner)) return;
   const hook = function tolvynGoogleFetchHook(this: unknown, ...args: unknown[]): Promise<Response> {
     const scope = store.getStore();
     const href = scope ? hrefOf(args[0]) : undefined;
     if (!scope || !href || new URL(href).origin !== scope.origin) return (inner as any).apply(this, args);
+    scope.seen = true;
     const init = args[1] as RequestInit | undefined;
     return (async () => {
       let res: Response;
@@ -65,13 +78,14 @@ export function installGoogleFetchHook(): void {
       return refuseRedirect(res, href);
     })();
   };
-  (hook as any)[HOOK] = true;
+  wrapped.add(inner);
+  g[INSTALLED] = true;
   g.fetch = hook as typeof fetch;
 }
 
 /** Runs one TOLVYN Google call in its own scope; the scope is read after the call settles. */
 export function inGoogleCall<T>(proxyUrl: string, fn: () => Promise<T>): { scope: GoogleCallScope; result: Promise<T> } {
   installGoogleFetchHook();
-  const scope: GoogleCallScope = { origin: new URL(proxyUrl).origin, neverSent: false, sent: false };
+  const scope: GoogleCallScope = { origin: new URL(proxyUrl).origin, neverSent: false, sent: false, seen: false };
   return { scope, result: store.run(scope, fn) };
 }

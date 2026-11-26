@@ -71,4 +71,19 @@ export class Anthropic extends AnthropicBase {
     this._tolvynFailOpen = failOpen;
     this._tolvynFallbackKey = fallbackKey;
   }
+
+  // This SDK (0.20) does not number its retries, and the fail-open fetch goes direct only on a first attempt (D1:
+  // a retry may follow an attempt that was sent). Each retry passes the same options object back through
+  // prepareRequest, so the attempts are counted here and sent as the header the other SDKs send.
+  private readonly _tolvynAttempts = new WeakMap<object, number>();
+
+  protected override async prepareRequest(request: RequestInit, ctx: { url: string; options: object }): Promise<void> {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await super.prepareRequest(request, ctx as any);
+    const n = this._tolvynAttempts.get(ctx.options) ?? 0;
+    this._tolvynAttempts.set(ctx.options, n + 1);
+    const h = request.headers;
+    if (h instanceof Headers) h.set('x-stainless-retry-count', String(n));
+    else if (h && !Array.isArray(h)) (h as Record<string, string>)['x-stainless-retry-count'] = String(n);
+  }
 }

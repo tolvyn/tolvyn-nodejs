@@ -113,10 +113,10 @@ extra request; chat sessions and models from cached content do not fail open.
 
 Once a request has been sent, any error is returned to your code. The SDK does not send the same request again
 directly, because the provider may already be serving it. It does not go direct on a 4xx (authentication, budget
-and rate limits, the kill switch, a bad request) or on the provider's own 503. A retry made by the OpenAI or DeepSeek
-client itself (`maxRetries`) does not go direct either, since an earlier attempt may have been sent. The Anthropic
-SDK this package uses does not say which attempt a retry is: with `Anthropic`, set `maxRetries: 0` to rule out a
-retry of a sent request going direct.
+and rate limits, the kill switch, a bad request) or on the provider's own 503. A retry made by the client itself
+(`maxRetries`) does not go direct either, since an earlier attempt may have been sent: only a request's first attempt
+fails open. While TOLVYN cannot be reached, that means a retry after a direct attempt (say, a provider's 429) returns
+a connection error rather than going direct again.
 
 The direct request carries your provider key and nothing else of TOLVYN's: no `X-Tolvyn-*` header and no TOLVYN
 key, including any you put in custom headers. Requests that go direct are not metered, budget-checked or attributed.

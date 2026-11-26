@@ -11,9 +11,8 @@
 - **Google fail-open goes direct only when the request was never sent to TOLVYN**, known from the connection attempt
   itself, without an extra request. A call that failed after it was sent is no longer sent to Google a second time,
   also when another library's fetch wrapper retried it.
-- **A retry made by the OpenAI or DeepSeek client itself (`maxRetries`) no longer goes direct**: an earlier attempt
-  may have been sent. The Anthropic SDK does not number its retries; set `maxRetries: 0` on `Anthropic` to rule this
-  out there.
+- **A retry made by the client itself (`maxRetries`) no longer goes direct**: an earlier attempt may have been sent.
+  Only a request's first attempt fails open.
 - **Google's direct request carries no credentials from custom headers** (`Authorization`, `x-api-key`,
   `x-goog-api-key`, `X-Tolvyn-*`), set on the model or per call, and never goes to a `baseUrl` you set.
 - **Google's per-call options follow the same rules**: a `baseUrl` given per call must pass the proxy URL rule and its
