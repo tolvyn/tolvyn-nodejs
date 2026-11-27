@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.15 — unreleased
+## 1.0.15 — 2026-11-27
 
 ### Security
 
