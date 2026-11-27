@@ -13,11 +13,11 @@ const wf = fs.readFileSync(path.join(__dirname, '..', '.github', 'workflows', 'r
 const STEP = '      - name: npm is 11.5.1 or later (trusted publishing needs it), compared as numbers\n';
 const publishJob = wf.slice(wf.indexOf('\n  publish:\n'));
 
-// The check step's run: | block as the runner gets it, its indentation removed.
-function checkScript(): string {
-  const at = wf.indexOf(STEP);
-  if (at < 0) throw new Error('the release workflow has no npm version check');
-  const [shell, run, ...rest] = wf.slice(at + STEP.length).split('\n');
+// A check step's run: | block as the runner gets it, its indentation removed.
+function checkScript(step: string = STEP): string {
+  const at = wf.indexOf(step);
+  if (at < 0) throw new Error(`the release workflow has no step ${step.trim()}`);
+  const [shell, run, ...rest] = wf.slice(at + step.length).split('\n');
   if (shell !== '        shell: bash' || run !== '        run: |') throw new Error('the check is not a bash run: | block');
   const body: string[] = [];
   for (const l of rest) {
@@ -79,4 +79,50 @@ test.each(['', 'eleven', '11.19', '11.19.1-pre'])('an npm version that cannot be
   const r = runCheck(version);
   expect(r.status).not.toBe(0);
   expect(r.stdout).toBe(`npm's version cannot be read: '${version}'\n`);
+});
+
+/**
+ * Item SK, 27 Nov: 1.0.15 was released with its CHANGELOG heading still "— unreleased". The release workflow's first
+ * job stops unless the CHANGELOG's top heading is the tag's version with a date ("## 1.0.15 — 2026-11-27", or with a v),
+ * before anything is built or published. These tests run that step's own script.
+ */
+const CHANGELOG_STEP = "      - name: The CHANGELOG's top heading is this tag's version, dated\n";
+
+test('the CHANGELOG check is in the first job, before anything is built or published', () => {
+  const at = wf.indexOf(CHANGELOG_STEP);
+  expect(at).toBeGreaterThan(-1);
+  expect(wf.indexOf('\n    needs:')).toBeGreaterThan(at);
+});
+
+test.each([
+  ['## 1.3.2 — 2026-11-27', 'v1.3.2', true],
+  ['## v1.3.2 — 2026-11-27', 'v1.3.2', true],
+  ['## 1.3.2 — unreleased', 'v1.3.2', false],
+  ['## 1.3.1 — 2026-11-27', 'v1.3.2', false],
+  ['## 1.3.20 — 2026-11-27', 'v1.3.2', false],
+  ['## 1.3.2 — 2026-11-27', 'v1.3.20', false],
+  ['## 1.3.2', 'v1.3.2', false],
+  ['## 1.3.2 — 2026-11-27 (draft)', 'v1.3.2', false],
+  ['## 1.3.2 — 27 Nov 2026', 'v1.3.2', false],
+  ['## 1.3.3 — unreleased\n\n## 1.3.2 — 2026-11-27', 'v1.3.2', false],
+  ['', 'v1.3.2', false],
+])('the release needs the tag\'s version dated at the top of the CHANGELOG: %p, tag %s, passes = %s', (top, tag, passes) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sk-changelog-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'CHANGELOG.md'), `# Changelog\n\n${top}\n\n- an entry\n`);
+    const r = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', checkScript(CHANGELOG_STEP)], {
+      cwd: dir,
+      env: { PATH: process.env.PATH, GITHUB_REF_NAME: tag as string },
+      encoding: 'utf8',
+    });
+    const first = (top as string).split('\n')[0];
+    expect({ ok: r.status === 0, out: r.stdout + r.stderr }).toEqual({
+      ok: passes,
+      out: passes
+        ? `CHANGELOG: ${first}\n`
+        : `CHANGELOG.md's top heading must be '## <version> — YYYY-MM-DD' for ${tag}; it is '${first}'\n`,
+    });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
