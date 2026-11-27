@@ -7,11 +7,17 @@ on:
   push:
     tags: ['v*']
 permissions: {}
+# One run per tag at a time. Another run for the same tag waits instead of cancelling this one: a release is
+# never cancelled halfway.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   test:
+    name: Test and pack
     runs-on: ubuntu-24.04
     permissions:
-      contents: read
+      contents: read # to check out the tagged source
     steps:
       - uses: actions/checkout@PIN_ME # v7.0.1
         with:
@@ -34,11 +40,12 @@ jobs:
   # The only job holding id-token: no checkout, no dependency install, no lifecycle script; it publishes the tested
   # tarball. npm is pinned exactly and installed without scripts.
   publish:
+    name: Publish to npm
     needs: test
     runs-on: ubuntu-24.04
     environment: npm
     permissions:
-      id-token: write
+      id-token: write # npm trusted publishing and provenance (OIDC); no npm token exists
     steps:
       - uses: actions/setup-node@PIN_ME # v7.1.0
         with:
